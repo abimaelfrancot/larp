@@ -1,7 +1,7 @@
 name: Sync with upstream larp
 
 # Merges the original larp into this fork's branch, keeps our changes, and builds the result.
-# Scheduled workflows run only on the repository's default branch: make vida-rpf the fork's default branch.
+# Scheduled workflows run only on the repository's default branch: vida-rpf2 is the default branch.
 on:
   schedule:
     - cron: '17 6 * * 1'
@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: vida-rpf
+          ref: vida-rpf2
           fetch-depth: 0
       - name: Merge upstream
         id: sync
@@ -38,8 +38,8 @@ jobs:
           code=$?
           set -e
           if [ $code = 0 ]; then
-            if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/vida-rpf)" ]; then
-              git push origin HEAD:vida-rpf
+            if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/vida-rpf2)" ]; then
+              git push origin HEAD:vida-rpf2
               echo "merged=true" >> "$GITHUB_OUTPUT"
             else
               echo "merged=false" >> "$GITHUB_OUTPUT"
@@ -48,7 +48,7 @@ jobs:
             echo "merged=false" >> "$GITHUB_OUTPUT"
             git merge --abort 2>/dev/null || true
             gh issue create --title "Upstream sync needs a human ($UPSTREAM_BRANCH, exit $code)" \
-              --body "tools/sync-upstream.sh exited with $code. Run it locally on vida-rpf and resolve the conflicts (see FORK.md). Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" || true
+              --body "tools/sync-upstream.sh exited with $code. Run it locally on vida-rpf2 and resolve the conflicts (see FORK.md). Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" || true
             exit $code
           fi
   build:

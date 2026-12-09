@@ -2,7 +2,7 @@ name: Build larp.exe (fork)
 
 on:
   push:
-    branches: [vida-rpf]
+    branches: [vida-rpf2]
   workflow_dispatch:
   workflow_call:
 
