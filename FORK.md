@@ -31,5 +31,5 @@ Everything of ours that could conflict is kept to three small hunks; the rest is
 ## Releases
 
 Each push to `vida-rpf2` builds `larp.exe` and publishes a GitHub Release (`vida-r<run>`, marked latest) with
-`larp-vida.zip`: `bin\larp.exe` and `bin\launch.ps1` (`package/bin/launch.ps1`, LarpCity's package launcher with
+`larp-fork.zip` (the same files as the run's `larp-fork` artifact): `bin\larp.exe` and `bin\launch.ps1` (`package/bin/launch.ps1`, LarpCity's package launcher with
 `car =` added). Unzip it over a LarpCity larp package folder, also after each larp update, which replaces both files.

@@ -22,13 +22,7 @@ jobs:
         run: cargo test -p larp-hle --lib dstorage
       - name: Build release binary
         run: cargo build --release -p larp
-      - uses: actions/upload-artifact@v4
-        with:
-          name: larp-fork
-          path: target/release/larp.exe
-          retention-days: 30
-          if-no-files-found: error
-      - name: Package (bin\larp.exe + bin\launch.ps1, to unzip over a larp package)
+      - name: Package (bin\larp.exe + bin\launch.ps1, to put over a larp package)
         shell: pwsh
         run: |
           $out = 'dist/package'
@@ -42,12 +36,13 @@ jobs:
             "larp.exe SHA-256: $sha"
             "Unzip over a LarpCity larp package folder (it replaces bin\larp.exe and bin\launch.ps1 only)."
           ) | Set-Content "$out/FORK-BUILD.txt"
-          Compress-Archive -Path "$out/*" -DestinationPath dist/larp-vida.zip -Force
+          Compress-Archive -Path "$out/*" -DestinationPath dist/larp-fork.zip -Force
       - uses: actions/upload-artifact@v4
         with:
-          name: larp-vida-zip
-          path: dist/larp-vida.zip
+          name: larp-fork
+          path: dist/package/
           retention-days: 30
+          if-no-files-found: error
       - name: Release
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         shell: pwsh
@@ -56,6 +51,6 @@ jobs:
         run: |
           $tag = "vida-r$env:GITHUB_RUN_NUMBER"
           $short = $env:GITHUB_SHA.Substring(0, 7)
-          gh release create $tag dist/larp-vida.zip --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --latest `
+          gh release create $tag dist/larp-fork.zip --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --latest `
             --title "larp fork $tag ($short)" `
-            --notes "larp.exe and bin\launch.ps1 from vida-rpf2 at $short. Unzip larp-vida.zip over your larp package folder (after any larp update too); set car = cars\<pack>[, cars\<pack>] in options.ini."
+            --notes "larp.exe and bin\launch.ps1 from vida-rpf2 at $short. Unzip larp-fork.zip over your larp package folder (after any larp update too); set car = cars\<pack>[, cars\<pack>] in options.ini."
