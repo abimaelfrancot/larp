@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       upstream_branch:
-        description: 'Branch of larpcity/larp to merge (main = larpcity's main line, amd-test = AMD channel)'
+        description: 'Branch of larpcity/larp to merge (main = the larpcity main line, amd-test = AMD channel)'
         default: 'main'
 
 permissions:
