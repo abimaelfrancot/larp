@@ -27,3 +27,9 @@ hooks, `git add`, `git commit`. `git merge --abort` undoes it.
 builds. On a conflict it opens an issue instead. Scheduled workflows only run on the **default** branch, which is `vida-rpf2`.
 
 Everything of ours that could conflict is kept to three small hunks; the rest is new files.
+
+## Releases
+
+Each push to `vida-rpf2` builds `larp.exe` and publishes a GitHub Release (`vida-r<run>`, marked latest) with
+`larp-vida.zip`: `bin\larp.exe` and `bin\launch.ps1` (`package/bin/launch.ps1`, LarpCity's package launcher with
+`car =` added). Unzip it over a LarpCity larp package folder, also after each larp update, which replaces both files.
