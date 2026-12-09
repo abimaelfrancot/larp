@@ -1,0 +1,29 @@
+name: Build larp.exe (RPF patch)
+
+on:
+  push:
+    branches: [rpf-patch]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Unit tests of the changed module
+        run: cargo test -p larp-hle --lib dstorage
+      - name: Build release binary
+        run: cargo build --release -p larp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: larp-rpf-patch
+          path: target/release/larp.exe
+          retention-days: 14
+          if-no-files-found: error
