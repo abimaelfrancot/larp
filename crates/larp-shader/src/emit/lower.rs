@@ -2282,6 +2282,122 @@ fn lane_constant_masks(st: &Structured) -> bool {
 /// The widest wave the host GPU runs (0: not known – no host-specific forms); see
 /// [`set_host_max_wave`].
 static HOST_MAX_WAVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static HOST_IS_AMD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tells the translator whether the host GPU is AMD (`VendorId == 0x1002`),
+/// enabling AMD-only workarounds (such as BVH builder atomic UAV fences)
+/// without affecting NVIDIA GPUs.
+pub fn set_host_amd(on: bool) {
+    HOST_IS_AMD.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether [`set_host_amd`] said the host GPU is AMD.
+pub(super) fn host_is_amd() -> bool {
+    HOST_IS_AMD.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `LARP_COHERENT_VIEWS` (#1119): `1` on, `0` off; unset, on for an AMD
+/// host only (a WGP's two CUs have separate vector caches; NVIDIA's SM does
+/// not, and pays for globally coherent UAVs for nothing). The variable is
+/// read once; the host is asked at each call (it is told when the device
+/// is made).
+pub fn coherent_views_enabled() -> bool {
+    static ASKED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    let asked = *ASKED.get_or_init(|| match std::env::var("LARP_COHERENT_VIEWS").as_deref().map(str::trim) {
+        Ok("0") => Some(false),
+        Ok("1") => Some(true),
+        _ => None,
+    });
+    asked.unwrap_or_else(host_is_amd)
+}
+
+/// Whether BVH builder (`is_spilled`) atomic instructions emit a UAV device
+/// memory fence (`dx.op.barrier(2)`): on by default on AMD GPUs (port of
+/// VIctory-Belobug-AMD `72e748ea` / Darner `builder_fences`), off by default
+/// on NVIDIA, and overrideable via `LARP_BVH_FENCES=0|1`.
+pub fn bvh_fences_enabled() -> bool {
+    match std::env::var("LARP_BVH_FENCES").ok().as_deref().map(str::trim) {
+        Some("1") => true,
+        Some("0") => false,
+        _ => HOST_IS_AMD.load(std::sync::atomic::Ordering::Relaxed),
+    }
+}
+
+/// Whether pixel-shader `heap_handle` calls without `NonUniformResourceIndex`
+/// scalarize non-constant indices with `dx.op.waveReadLaneFirst.i32` before
+/// the view/sampler heap clamp: on by default on Windows AMD GPUs
+/// (`HOST_IS_AMD && !on_wine()`), off on NVIDIA and under Wine (vkd3d-proton),
+/// and overrideable via `LARP_HEAP_FIRST_LANE=0|1`.
+///
+/// Table-backed descriptors come from `dx.op.rawBufferLoad.f32` (a VGPR).
+/// On Windows `amdxc64.dll` (RDNA 2, RDNA 3, and RDNA 4 — #151, #636),
+/// passing a non-scalar VGPR into `createHandleFromHeap(..., nonuniform=false)`
+/// in pixel shaders (such as `d36148c34da53e8c` / `35dff73759428365`) can
+/// miscompile into an out-of-bounds view-heap address and remove the device
+/// (`0x887A0006`). Limited to pixel shaders (ported from iceboerg00/larp-amd
+/// `5d7f95f`) so compute shaders keep per-lane indices intact.
+pub fn heap_first_lane_enabled() -> bool {
+    heap_first_lane_for(
+        host_is_amd(),
+        super::on_wine(),
+        std::env::var("LARP_HEAP_FIRST_LANE").ok().as_deref(),
+    )
+}
+
+pub(super) fn heap_first_lane_for(
+    is_amd: bool,
+    on_wine: bool,
+    override_val: Option<&str>,
+) -> bool {
+    match override_val.map(str::trim) {
+        Some("1") => true,
+        Some("0") => false,
+        _ => is_amd && !on_wine,
+    }
+}
+
+static HOST_NVIDIA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tells the translator that the host GPU is NVIDIA (enables bit-exact NVIDIA
+/// float forms ported from longroad 630bdb4 / VIctory-RTX 7ef45ba4 / foxhound).
+pub fn set_host_nvidia(on: bool) {
+    HOST_NVIDIA.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests on this thread: whether user-data rows add the host's zero
+    /// ([`user_zero_wanted`]), whatever the host and the stage.
+    pub(super) static TEST_USER_ZERO: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    /// For tests on this thread: whether the host is NVIDIA's for [`user_zero_wanted`], whatever
+    /// [`set_host_nvidia`] said (the stage still decides, as on a real host).
+    pub(super) static TEST_HOST_NVIDIA: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether the host GPU is NVIDIA's ([`set_host_nvidia`]).
+pub fn host_nvidia() -> bool {
+    HOST_NVIDIA.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether a program of `stage` adds the host's zero to its user-data rows: on NVIDIA, in the
+/// stages of a graphics pipeline (`super::shader::USER_ZERO`); compute programs and other
+/// GPUs read their rows as before.
+fn user_zero_wanted(stage: HwStage) -> bool {
+    #[cfg(test)]
+    if let Some(wanted) = TEST_USER_ZERO.get() {
+        return wanted;
+    }
+    #[cfg(test)]
+    if let Some(nvidia) = TEST_HOST_NVIDIA.get() {
+        return user_zero_for(nvidia, stage);
+    }
+    user_zero_for(host_nvidia(), stage)
+}
+
+/// [`user_zero_wanted`] on a host that is NVIDIA's (`nvidia`) or not.
+fn user_zero_for(nvidia: bool, stage: HwStage) -> bool {
+    nvidia && stage != HwStage::Cs
+}
 
 #[cfg(test)]
 thread_local! {
@@ -2328,50 +2444,6 @@ thread_local! {
     pub(super) static TEST_HOST_WAVE32: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
-/// Whether the host GPU is NVIDIA's; see [`set_host_nvidia`].
-static HOST_NVIDIA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-#[cfg(test)]
-thread_local! {
-    /// For tests on this thread: whether user-data rows add the host's zero
-    /// ([`user_zero_wanted`]), whatever the host and the stage.
-    pub(super) static TEST_USER_ZERO: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
-    /// For tests on this thread: whether the host is NVIDIA's for [`user_zero_wanted`], whatever
-    /// [`set_host_nvidia`] said (the stage still decides, as on a real host).
-    pub(super) static TEST_HOST_NVIDIA: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
-}
-
-/// Whether the host GPU is NVIDIA's: its graphics stages add the host's zero to their
-/// user-data rows (`super::shader::USER_ZERO` says why), and `LARP_HOST_FLOAT` acts only
-/// there ([`host_float_bits`]).
-pub fn set_host_nvidia(nvidia: bool) {
-    HOST_NVIDIA.store(nvidia, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// Whether the host GPU is NVIDIA's ([`set_host_nvidia`]).
-pub fn host_nvidia() -> bool {
-    HOST_NVIDIA.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-/// Whether a program of `stage` adds the host's zero to its user-data rows: on NVIDIA, in the
-/// stages of a graphics pipeline (`super::shader::USER_ZERO`); compute programs and other
-/// GPUs read their rows as before.
-fn user_zero_wanted(stage: HwStage) -> bool {
-    #[cfg(test)]
-    if let Some(wanted) = TEST_USER_ZERO.get() {
-        return wanted;
-    }
-    #[cfg(test)]
-    if let Some(nvidia) = TEST_HOST_NVIDIA.get() {
-        return user_zero_for(nvidia, stage);
-    }
-    user_zero_for(host_nvidia(), stage)
-}
-
-/// [`user_zero_wanted`] on a host that is NVIDIA's (`nvidia`) or not.
-fn user_zero_for(nvidia: bool, stage: HwStage) -> bool {
-    nvidia && stage != HwStage::Cs
-}
 
 /// The host GPU's `WaveLaneCountMax`: 32 lets console wave64 compute programs whose cross-lane
 /// code stays inside 32-lane halves run in waves of 32 instead of being refused.
