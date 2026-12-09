@@ -1,6 +1,6 @@
 # Merge the original larp (larpcity/larp) into this fork's branch and keep our changes (Windows).
-#   tools\sync-upstream.ps1 [-Branch amd-test]     amd-test = the AMD channel, main = the NVIDIA stable one
-param([string]$Branch = $(if ($env:UPSTREAM_BRANCH) { $env:UPSTREAM_BRANCH } else { 'amd-test' }))
+#   tools\sync-upstream.ps1 [-Branch main]     main = larpcity's main line (default), amd-test = the AMD channel
+param([string]$Branch = $(if ($env:UPSTREAM_BRANCH) { $env:UPSTREAM_BRANCH } else { 'main' }))
 $ErrorActionPreference = 'Stop'
 Set-Location (git rev-parse --show-toplevel)
 $url = if ($env:UPSTREAM_URL) { $env:UPSTREAM_URL } else { 'https://github.com/larpcity/larp.git' }

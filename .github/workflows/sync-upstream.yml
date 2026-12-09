@@ -8,8 +8,8 @@ on:
   workflow_dispatch:
     inputs:
       upstream_branch:
-        description: 'Branch of larpcity/larp to merge (amd-test = AMD channel, main = NVIDIA stable)'
-        default: 'amd-test'
+        description: 'Branch of larpcity/larp to merge (main = larpcity's main line, amd-test = AMD channel)'
+        default: 'main'
 
 permissions:
   contents: write
@@ -28,7 +28,7 @@ jobs:
       - name: Merge upstream
         id: sync
         env:
-          UPSTREAM_BRANCH: ${{ inputs.upstream_branch || 'amd-test' }}
+          UPSTREAM_BRANCH: ${{ inputs.upstream_branch || 'main' }}
           GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name  "fork-sync"

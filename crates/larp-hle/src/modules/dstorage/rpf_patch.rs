@@ -1,4 +1,6 @@
 //! Read replacement (`LARP_RPF_PATCH=<manifest.txt>`; off when unset).
+//! Several packs: manifests (or pack folders, which mean their
+//! `patches.txt`) separated by `;`, so two cars on two hosts run together.
 //! The manifest is the one VIctory's `VICTORY_RPF_PATCH` reads: each line
 //! not empty and not starting with `#` is tab-separated
 //! `<file_suffix>\t<offset_hex>\t<size_dec>\t<replacement_path>`. A read of
@@ -43,26 +45,57 @@ fn resolve(manifest: &std::path::Path, path: PathBuf) -> PathBuf {
     }
 }
 
+/// The manifests `value` names: `;`-separated, a folder meaning its
+/// `patches.txt`, empty parts skipped.
+fn manifests(value: &str) -> Vec<PathBuf> {
+    value
+        .split(';')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            let path = PathBuf::from(p.trim_matches('"'));
+            if path.is_dir() { path.join("patches.txt") } else { path }
+        })
+        .collect()
+}
+
+/// Adds `text`'s lines (read from `manifest`) to `table`; an entry a pack
+/// already loaded keeps the first pack's file. Returns (added, clashes).
+fn add_manifest(table: &mut Table, manifest: &std::path::Path, text: &str) -> (usize, usize) {
+    let (mut added, mut clashes) = (0, 0);
+    for (key, mut entry) in text.lines().filter_map(parse_line) {
+        entry.path = resolve(manifest, entry.path);
+        let slot = table.entry(key).or_default();
+        if slot.iter().any(|e| e.suffix == entry.suffix) {
+            clashes += 1;
+            continue;
+        }
+        slot.push(entry);
+        added += 1;
+    }
+    (added, clashes)
+}
+
 fn table() -> Option<&'static Table> {
     static TABLE: OnceLock<Option<Table>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
-            let manifest = std::env::var_os("LARP_RPF_PATCH")?;
-            let text = match std::fs::read_to_string(&manifest) {
-                Ok(text) => text,
-                Err(error) => {
-                    tracing::warn!(path = ?manifest, %error, "LARP_RPF_PATCH: the manifest could not be read; no read is replaced");
-                    return None;
-                }
-            };
+            let value = std::env::var("LARP_RPF_PATCH").ok()?;
             let mut table = Table::new();
-            let mut entries = 0;
-            for (key, mut entry) in text.lines().filter_map(parse_line) {
-                entry.path = resolve(std::path::Path::new(&manifest), entry.path);
-                table.entry(key).or_default().push(entry);
-                entries += 1;
+            for manifest in manifests(&value) {
+                let text = match std::fs::read_to_string(&manifest) {
+                    Ok(text) => text,
+                    Err(error) => {
+                        tracing::warn!(path = ?manifest, %error, "LARP_RPF_PATCH: the manifest could not be read; its reads are not replaced");
+                        continue;
+                    }
+                };
+                let (entries, clashes) = add_manifest(&mut table, &manifest, &text);
+                tracing::info!(path = ?manifest, entries, "LARP_RPF_PATCH: reads the manifest names are replaced (the archives on disk are not touched)");
+                if clashes > 0 {
+                    tracing::warn!(path = ?manifest, clashes, "LARP_RPF_PATCH: lines an earlier pack already replaces were skipped (two packs on one host car)");
+                }
             }
-            tracing::info!(path = ?manifest, entries, "LARP_RPF_PATCH: reads the manifest names are replaced (the archives on disk are not touched)");
             (!table.is_empty()).then_some(table)
         })
         .as_ref()
@@ -115,6 +148,25 @@ mod tests {
         assert!(super::parse_line("# comment").is_none());
         assert!(super::parse_line("").is_none());
         assert!(super::parse_line("levels.rpf\tzz\t1\tx").is_none());
+    }
+
+    #[test]
+    fn several_packs_load_and_the_first_keeps_a_shared_line() {
+        use std::path::Path;
+        let mut table = super::Table::new();
+        let r34 = "levels.rpf\t0x10\t4\tcar\\elegy.bin\nlevels.rpf\t0x20\t8\tcar\\shared.bin";
+        let rav4 = "# rav4\nlevels.rpf\t0x30\t4\tcar\\allander.bin\nlevels.rpf\t0x20\t8\tcar\\other.bin";
+        assert_eq!(super::add_manifest(&mut table, Path::new("C:\\cars\\r34\\patches.txt"), r34), (2, 0));
+        assert_eq!(super::add_manifest(&mut table, Path::new("C:\\cars\\rav4\\patches.txt"), rav4), (1, 1));
+        assert_eq!(table.len(), 3);
+        assert!(table[&(0x20, 8)][0].path.to_string_lossy().ends_with("shared.bin"));
+    }
+
+    #[test]
+    fn the_variable_names_several_manifests() {
+        let m = super::manifests(" C:\\a\\patches.txt ; ;\"D:\\b\\patches.txt\"");
+        assert_eq!(m.len(), 2);
+        assert_eq!(m[1], std::path::PathBuf::from("D:\\b\\patches.txt"));
     }
 
     #[test]

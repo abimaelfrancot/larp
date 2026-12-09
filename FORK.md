@@ -7,14 +7,15 @@ archive reads from replacement files so a car pack needs no rebuilt `levels.rpf`
 |---|---|
 | The feature | `crates/larp-hle/src/modules/dstorage/rpf_patch.rs` (ours alone: upstream has no such file) |
 | Three hooks | `dstorage.rs`: `mod rpf_patch;`, the `patched` field of `File` (and `File::new`), the `LARP_RPF_PATCH` block in `execute()` |
-| Our branch | `vida-rpf` (based on `release/amd-v1.3.0`, commit `5abf5e3`, the AMD build the package folder was made from) |
+| Our branch | `vida-rpf`, the only branch: larpcity's `main` merged in, our commits kept (first based on `release/amd-v1.3.0`, `5abf5e3`) |
+| Car packs | several at once: `LARP_RPF_PATCH` / `car =` take packs separated by `;` (`car = cars\VIda-R34; cars\VIda-RAV4`), launcher block in `tools/launch-car.ps1`; packs are not in this repo (see docs/rpf-patch.md) |
 | Build | `.github/workflows/build-rpf-patch.yml`: tests the module, builds `larp.exe`, uploads it as the `larp-fork` artifact |
 
 ## Keeping up with the original larp
 
 ```
 tools\sync-upstream.ps1                 # Windows;  tools/sync-upstream.sh on Linux/macOS
-tools\sync-upstream.ps1 -Branch main    # follow the NVIDIA stable line instead (default: amd-test, the AMD channel)
+tools\sync-upstream.ps1 -Branch amd-test    # follow the AMD channel instead (default: main)
 ```
 
 It adds the remote `upstream`, fetches the branch, and merges it into the branch you are on with a merge commit, so our

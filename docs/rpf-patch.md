@@ -17,6 +17,18 @@ levels.rpf	0x1139f54010	393216	car\elegy_hi_cpu0_r34.bin
 - A replacement of the wrong size is ignored (the archive's bytes are read) and logged as a warning.
 - The offsets are those of the game's own archive: do not combine a pack with a rebuilt `mods\rpf\levels.rpf`.
 
-`launch.ps1` of the package sets it from `car = <folder or patches.txt>` in `options.ini`.
+Several packs run together when they replace different host cars: list them separated by `;`
+(`LARP_RPF_PATCH=C:\VIda\cars\VIda-R34;C:\VIda\cars\VIda-RAV4`). A folder means its `patches.txt`. When two packs
+name the same read, the first one listed keeps it and the log warns.
+
+`launch.ps1` of the package sets it from `car = <folder or patches.txt>` in `options.ini`; for several cars,
+`car = cars\VIda-R34; cars\VIda-RAV4` with a launcher that resolves each part (see `tools/launch-car.ps1`).
+
+Known packs (built from your own copies; none is in this repo):
+
+| pack | host | where |
+|---|---|---|
+| `cars\VIda-R34` | '90 Elegy | VIda-R34 release zip (github.com/Zelbrad/VIda-R34) |
+| `cars\VIda-RAV4` | Karin Allander | built with `tools/rav4` in VIda-R34 (`extract.py`, `run.py`, `make_pack.py`) |
 
 The code is `crates/larp-hle/src/modules/dstorage/rpf_patch.rs`, with three small hooks in `dstorage.rs`.

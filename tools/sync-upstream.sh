@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Merge the original larp (larpcity/larp) into this fork's branch and keep our changes.
-#   tools/sync-upstream.sh [upstream-branch]     default: amd-test (the AMD channel); main is the NVIDIA stable one
+#   tools/sync-upstream.sh [upstream-branch]     default: main (larpcity's main line); amd-test is the AMD channel
 # Our change is the LARP_RPF_PATCH feature (see FORK.md). A plain merge keeps our commits; this script adds the checks around it.
 set -euo pipefail
 UP_URL="${UPSTREAM_URL:-https://github.com/larpcity/larp.git}"
-UP_BRANCH="${1:-${UPSTREAM_BRANCH:-amd-test}}"
+UP_BRANCH="${1:-${UPSTREAM_BRANCH:-main}}"
 cd "$(git rev-parse --show-toplevel)"
 
 git remote get-url upstream >/dev/null 2>&1 || git remote add upstream "$UP_URL"
