@@ -21,8 +21,17 @@ Several packs run together when they replace different host cars: list them sepa
 (`LARP_RPF_PATCH=C:\VIda\cars\VIda-R34;C:\VIda\cars\VIda-RAV4`). A folder means its `patches.txt`. When two packs
 name the same read, the first one listed keeps it and the log warns.
 
-`launch.ps1` of the package sets it from `car = <folder or patches.txt>` in `options.ini`; for several cars,
-`car = cars\VIda-R34; cars\VIda-RAV4` with a launcher that resolves each part (see `tools/launch-car.ps1`).
+Without the variable, `larp.exe` reads `car =` from the package's `options.ini` (the folder above `bin\larp.exe`),
+so the stock launcher of any larp package works and an update loses nothing:
+
+```ini
+car = cars\VIda-R34, cars\VIda-RAV4
+```
+
+`;` starts a comment in `options.ini`, so packs there are separated by `,`. A relative pack is taken from the
+package's folder; `car = off` or no line is no pack. The launcher prints `skipped, not an option of this version`
+for the line, which is harmless: `larp.exe` reads it itself. The log names the packs
+(`LARP_RPF_PATCH: car packs from options.ini`).
 
 Known packs (built from your own copies; none is in this repo):
 

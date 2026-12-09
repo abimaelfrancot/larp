@@ -9,6 +9,13 @@
 //! size), is answered with the replacement file's bytes as they are. A
 //! relative replacement path is taken from the manifest's own folder, so a
 //! car's folder (manifest and files) works wherever it is unpacked.
+//!
+//! With the variable unset, `car = <pack>[, <pack> ...]` in the package's
+//! `options.ini` (the folder above `bin\larp.exe`) names the packs, so a
+//! stock launcher that does not know the option still runs them. `;`
+//! starts a comment there, so packs in it are separated by `,`; a relative
+//! pack is taken from the package's folder. `car = off` (or no line) is no
+//! pack.
 
 use super::{File, HashMap, Instance, MEMORY_SOURCE, OnceLock, Request};
 use std::path::PathBuf;
@@ -45,18 +52,50 @@ fn resolve(manifest: &std::path::Path, path: PathBuf) -> PathBuf {
     }
 }
 
-/// The manifests `value` names: `;`-separated, a folder meaning its
-/// `patches.txt`, empty parts skipped.
-fn manifests(value: &str) -> Vec<PathBuf> {
+/// The manifests `value` names: `;`- or `,`-separated, a relative one
+/// taken from `base`, a folder meaning its `patches.txt`, empty parts
+/// skipped.
+fn manifests(value: &str, base: Option<&std::path::Path>) -> Vec<PathBuf> {
     value
-        .split(';')
-        .map(str::trim)
+        .split([';', ','])
+        .map(|p| p.trim().trim_matches('"').trim())
         .filter(|p| !p.is_empty())
         .map(|p| {
-            let path = PathBuf::from(p.trim_matches('"'));
+            let path = PathBuf::from(p);
+            let path = match base {
+                Some(base) if path.is_relative() => base.join(path),
+                _ => path,
+            };
             if path.is_dir() { path.join("patches.txt") } else { path }
         })
         .collect()
+}
+
+/// The `car =` value of an `options.ini` text (its last such line; `;` and
+/// `#` start a comment), `None` when there is none or it is `off`.
+fn car_option(text: &str) -> Option<String> {
+    let mut car = None;
+    for line in text.lines() {
+        let line = line.split([';', '#']).next().unwrap_or("").trim();
+        let Some((key, value)) = line.split_once('=') else { continue };
+        if key.trim().eq_ignore_ascii_case("car") {
+            car = Some(value.trim().to_owned());
+        }
+    }
+    car.filter(|v| !v.is_empty() && !v.eq_ignore_ascii_case("off"))
+}
+
+/// The packs to load: `LARP_RPF_PATCH` when set, else `car =` in the
+/// package's `options.ini`.
+fn configured() -> Option<Vec<PathBuf>> {
+    if let Ok(value) = std::env::var("LARP_RPF_PATCH") {
+        return Some(manifests(&value, None));
+    }
+    let package = std::env::current_exe().ok()?.parent()?.parent()?.to_path_buf();
+    let ini = package.join("options.ini");
+    let value = car_option(&std::fs::read_to_string(&ini).ok()?)?;
+    tracing::info!(path = ?ini, car = %value, "LARP_RPF_PATCH: car packs from options.ini");
+    Some(manifests(&value, Some(&package)))
 }
 
 /// Adds `text`'s lines (read from `manifest`) to `table`; an entry a pack
@@ -80,9 +119,9 @@ fn table() -> Option<&'static Table> {
     static TABLE: OnceLock<Option<Table>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
-            let value = std::env::var("LARP_RPF_PATCH").ok()?;
+            let packs = configured()?;
             let mut table = Table::new();
-            for manifest in manifests(&value) {
+            for manifest in packs {
                 let text = match std::fs::read_to_string(&manifest) {
                     Ok(text) => text,
                     Err(error) => {
@@ -164,9 +203,19 @@ mod tests {
 
     #[test]
     fn the_variable_names_several_manifests() {
-        let m = super::manifests(" C:\\a\\patches.txt ; ;\"D:\\b\\patches.txt\"");
+        let m = super::manifests(" C:\\a\\patches.txt ; ;\"D:\\b\\patches.txt\"", None);
         assert_eq!(m.len(), 2);
         assert_eq!(m[1], std::path::PathBuf::from("D:\\b\\patches.txt"));
+        let m = super::manifests("cars\\r34.txt, D:\\b\\patches.txt", Some(std::path::Path::new("C:\\larp")));
+        assert_eq!(m, [std::path::PathBuf::from("C:\\larp\\cars\\r34.txt"), std::path::PathBuf::from("D:\\b\\patches.txt")]);
+    }
+
+    #[test]
+    fn options_ini_names_the_packs() {
+        let ini = "; car = cars\\old\n frame_rate = 60\n ; car = cars\\R34-fixed\n CAR = cars\\R34-fixed, cars\\RAV4-Allander ; both\n";
+        assert_eq!(super::car_option(ini).as_deref(), Some("cars\\R34-fixed, cars\\RAV4-Allander"));
+        assert_eq!(super::car_option("car = off\n"), None);
+        assert_eq!(super::car_option("frame_rate = 60\n"), None);
     }
 
     #[test]
