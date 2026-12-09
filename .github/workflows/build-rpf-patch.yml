@@ -1,9 +1,10 @@
-name: Build larp.exe (RPF patch)
+name: Build larp.exe (fork)
 
 on:
   push:
-    branches: [rpf-patch]
+    branches: [vida-rpf]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -23,7 +24,7 @@ jobs:
         run: cargo build --release -p larp
       - uses: actions/upload-artifact@v4
         with:
-          name: larp-rpf-patch
+          name: larp-fork
           path: target/release/larp.exe
-          retention-days: 14
+          retention-days: 30
           if-no-files-found: error
